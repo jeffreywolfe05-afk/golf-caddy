@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI golf caddy</title>
+<meta name="claude:search" content="A golf caddy app for Babe Zaharias Golf Course built on real LiDAR terrain: a course map with your position, yardages to the green and water, and the club and aim point that give the lowest expected score from your own shot pattern. A green reader turns the LiDAR elevation of each green into a heat map and simulates the putt to show break, aim point and uphill or downhill. Similar to a golf GPS rangefinder or green book.">
+<link rel="artifact-thumbnail" href="thumb.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d3a2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1a14);--ink:light-dark(#10201a,#e8f1ec);--mut:light-dark(#4b5d55,#9fb4aa);--line:light-dark(#dce4df,#22392f);--band:#0d3a2b;--acc:#ffd23f;--hot:light-dark(#c8402b,#ff7a62);--soft:light-dark(#f2f6f3,#10241c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+header{background:var(--band);color:#fff;padding:max(10px,env(safe-area-inset-top)) max(16px,3vw,env(safe-area-inset-right)) 0 max(16px,3vw,env(safe-area-inset-left))}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:30px}
+.course{color:#cfe3d8;font-size:14px;flex:1}
+@media(max-width:600px){.course{display:none}.top{justify-content:space-between}}
+.hsel{display:flex;align-items:center;gap:4px}
+.hsel button{width:44px;height:44px;border-radius:10px;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:20px;cursor:pointer}
+.hsel div{text-align:center;min-width:7.5em}
+.hsel b{display:block;font:700 24px/1 "Barlow Condensed",sans-serif}
+.hsel small{color:#cfe3d8;font-size:13px}
+nav{display:flex;gap:4px;margin-top:6px}
+nav button{flex:1;max-width:180px;min-height:44px;border:0;background:transparent;color:#cfe3d8;font:600 16px Inter,sans-serif;border-bottom:3px solid transparent;cursor:pointer}
+nav button[aria-selected=true]{color:#fff;border-color:var(--acc)}
+button,select,input{font:inherit;font-size:16px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;font-weight:600}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#1b1a10}
+.btn.on{background:var(--band);color:#fff;border-color:var(--band)}
+select,input[type=text]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+input[type=range]{width:100%;accent-color:#2f8a5b;min-height:32px}
+.view{display:none}.view.show{display:grid}
+.split{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+@media(max-width:899px){.split{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:#3d5c3a;height:min(68vh,760px);min-height:380px;overflow:hidden}
+#map{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
+.yd{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.yd div{background:rgba(8,28,20,.85);color:#fff;border-radius:10px;padding:6px 10px;text-align:center}
+.yd b{display:block;font:700 28px/1 "Barlow Condensed",sans-serif}
+.yd small{font-size:13px;color:#cfe3d8}
+.yd .pin b{color:var(--acc)}
+.zoom{position:absolute;right:10px;bottom:10px;display:grid;gap:6px}
+.zoom button{width:44px;height:44px;border-radius:10px;border:0;background:rgba(8,28,20,.85);color:#fff;font-size:20px;cursor:pointer}
+.banner{position:absolute;left:10px;right:10px;bottom:10px;margin-right:56px;background:var(--acc);color:#1b1a10;border-radius:12px;padding:10px 14px;font-weight:600}
+.banner:empty{display:none}
+.side{padding:20px max(16px,2.4vw);display:flex;flex-direction:column;gap:18px;border-left:1px solid var(--line)}
+.lab{font-size:14px;color:var(--mut);margin:0 0 4px}
+.call{font-size:clamp(38px,6vw,50px)}
+.call em{font-style:normal;background:var(--acc);color:#1b1a10;padding:0 8px;border-radius:6px}
+.aim{font-size:19px;font-weight:600;margin-top:6px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-block:1px solid var(--line);padding-block:12px}
+.figs:empty{display:none}
+.figs .num{font-size:30px}
+.figs p{margin:2px 0 0;font-size:13px;color:var(--mut)}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3.6em;align-items:center;gap:8px;font-size:14px}
+.bar i{display:block;height:14px;border-radius:4px;background:#2f8a5b}
+.bar.best i{background:var(--acc)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>label{font-size:14px;color:var(--mut)}
+.note{font-size:13px;color:var(--mut);margin:0}
+.msg{font-size:15px;background:var(--soft);border-radius:10px;padding:10px 12px;margin:0}
+.msg:empty{display:none}
+.haz{display:grid;gap:4px;font-size:15px;margin:0;padding:0;list-style:none}
+.haz li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-block:4px}
+.haz .w{color:var(--hot)}
+#caddyOut{white-space:pre-wrap}
+.gstage{background:#123326;display:flex;align-items:center;justify-content:center;padding:12px;min-height:420px;position:relative}
+#gc{display:block;width:100%;max-width:640px;touch-action:manipulation;cursor:crosshair;border-radius:14px}
+.north{position:absolute;top:14px;right:16px;color:#fff;font:700 15px Inter,sans-serif;text-align:center;line-height:1}
+#prof{width:100%;height:90px;display:block}
+.bag{padding:20px max(16px,3vw)}.bag.show{display:block}
+.bag h2{font-size:36px}
+table{border-collapse:collapse;width:100%;margin-top:12px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:14px;color:var(--mut);font-weight:600}
+td.n{font:700 24px/1 "Barlow Condensed",sans-serif}
+.tag{font-size:12px;color:var(--mut)}
+.load{padding:40px 20px;text-align:center;color:var(--mut)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font:500 14px Inter,sans-serif}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Caddy</h1><span class="course">Babe Zaharias Golf Course · Port Arthur</span>
+    <div class="hsel"><button id="hPrev" aria-label="Previous hole">‹</button><div><b id="hNum">Hole 1</b><small id="hInfo">Par 4 · 340 yds</small></div><button id="hNext" aria-label="Next hole">›</button></div>
+  </div>
+  <nav role="tablist">
+    <button role="tab" id="t-hole" aria-selected="true">Hole</button>
+    <button role="tab" id="t-green" aria-selected="false">Green</button>
+    <button role="tab" id="t-bag" aria-selected="false">My bag</button>
+  </nav>
+</header>
+
+<main>
+<p class="load" id="loading">Loading the course map and LiDAR terrain…</p>
+<section class="view split" id="v-hole">
+  <div class="stage">
+    <svg id="map" role="img" aria-label="LiDAR map of the course with your position, aim line and shot pattern"><g id="world"></g><g id="ui"></g></svg>
+    <div class="yd" id="yd"></div>
+    <div class="zoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zAll" aria-label="Whole course" style="font-size:14px">All</button></div>
+    <div class="banner" id="banner"></div>
+  </div>
+  <div class="side">
+    <div>
+      <p class="lab">Caddy's call</p>
+      <h2 class="call" id="call">…</h2>
+      <div class="aim" id="aim"></div>
+    </div>
+    <div class="figs" id="figs"></div>
+    <div id="barsBox">
+      <p class="lab">Expected strokes to hole out, by club</p>
+      <div class="bars" id="bars"></div>
+      <p class="note">Each club is tested at 49 aim lines with 160 shots drawn from your own pattern, finishing on the real LiDAR terrain (water, trees, out of bounds), scored against a tour strokes-gained baseline (about).</p>
+    </div>
+    <div>
+      <p class="lab">Trouble on this line</p>
+      <ul class="haz" id="haz"></ul>
+    </div>
+    <div class="row">
+      <label for="wdir">Wind</label>
+      <select id="wdir"><option value="none">Calm</option><option value="into">Into you</option><option value="help">Helping</option><option value="lr">Left to right</option><option value="rl">Right to left</option></select>
+      <select id="wmph" aria-label="Wind speed"><option value="5">5 mph</option><option value="10" selected>10 mph</option><option value="15">15 mph</option><option value="20">20 mph</option></select>
+      <select id="tees" aria-label="Tees"><option>Blue</option><option selected>White</option><option>Gold</option><option>Red</option></select>
+    </div>
+    <div>
+      <p class="lab">Where are you?</p>
+      <div class="row">
+        <button class="btn pri" id="gps">Follow my GPS</button>
+        <span class="note" id="gpsNote">or tap the map where your ball is</span>
+      </div>
+    </div>
+    <div>
+      <p class="lab">Log the shot you just hit</p>
+      <div class="row">
+        <select id="logClub" aria-label="Club you hit"></select>
+        <button class="btn" id="logBtn">Mark where it finished</button>
+        <button class="btn" id="undo">Undo</button>
+      </div>
+    </div>
+    <div class="row"><button class="btn" id="setGreen">Change this hole's green</button></div>
+    <p class="msg" id="msg"></p>
+    <div id="askBox" hidden>
+      <p class="lab">Talk it through</p>
+      <div class="row"><input type="text" id="ask" placeholder="e.g. I've been blocking it right today" style="flex:1"><button class="btn pri" id="askBtn">Ask the caddy</button></div>
+      <p class="msg" id="caddyOut"></p>
+    </div>
+  </div>
+</section>
+
+<section class="view split" id="v-green">
+  <div class="gstage"><canvas id="gc" aria-label="LiDAR heat map of the green with ball, cup, aim line and putt path"></canvas><div class="north">▲<br>N</div></div>
+  <div class="side">
+    <div>
+      <p class="lab">Your read</p>
+      <h2 class="call" id="gcall">…</h2>
+      <div class="aim" id="gaim"></div>
+    </div>
+    <div class="figs" id="gfigs"></div>
+    <div>
+      <p class="lab">Height along the putt</p>
+      <svg id="prof" aria-label="Elevation profile from ball to cup"></svg>
+    </div>
+    <div class="row">
+      <span class="lab" style="margin:0">Tap places the</span>
+      <button class="btn on" id="mBall">Ball</button>
+      <button class="btn" id="mPin">Pin</button>
+    </div>
+    <div>
+      <label class="lab" for="stimp">Green speed: stimp <b id="stv">9</b></label>
+      <input type="range" id="stimp" min="7" max="13" step="0.5" value="9">
+      <label class="lab" for="past">Finish past the cup if it misses: <b id="pv">1.5</b> ft</label>
+      <input type="range" id="past" min="0.5" max="4" step="0.5" value="1.5">
+    </div>
+    <p class="note">Surface from the USGS 2006 Jefferson County LiDAR survey, about one ground point every 2 m², accurate to roughly ±6 in. Greens may have been reshaped since, so trust the overall tilt more than small ripples.</p>
+  </div>
+</section>
+
+<section class="view bag" id="v-bag">
+  <h2>Where you really hit it</h2>
+  <p class="note">Clubs with fewer than 5 logged shots use a sample pattern until yours fill in. Log shots from the Hole tab.</p>
+  <table class="stack"><thead><tr><th>Club</th><th>Avg total</th><th>Usual miss</th><th>Spread (86%)</th><th>Pattern</th></tr></thead><tbody id="bagRows"></tbody></table>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mul=seed=>()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gauss=r=>{let u=0;while(!u)u=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*r())};
+const D2R=Math.PI/180,hyp=Math.hypot,YD=1.09361,FT=3.28084;
+const say=t=>{$('msg').textContent=t};
+
+/* ---------- Course data (map pixels are 1 m, x east, y south) ---------- */
+let C=null,LIE=null,DEM=null,W=0,H=0;
+async function pix(src){const im=new Image();im.src=src;await im.decode();const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0);return x.getImageData(0,0,im.width,im.height).data}
+const lieAt=(x,y)=>{x|=0;y|=0;if(x<0||y<0||x>=W||y>=H)return[4,0];const o=(y*W+x)*4;return[LIE[o],LIE[o+1]]};
+const zAt=(x,y)=>{x=Math.max(0,Math.min(W-1.001,x));y=Math.max(0,Math.min(H-1.001,y));const i=x|0,j=y|0,a=x-i,b=y-j,z=(I,J)=>{const o=(J*W+I)*4;return(DEM[o]*256+DEM[o+1]-2000)/100};
+  return z(i,j)*(1-a)*(1-b)+z(i+1,j)*a*(1-b)+z(i,j+1)*(1-a)*b+z(i+1,j+1)*a*b};
+/* WGS84 lat/lon -> UTM zone 15N, then to map pixels */
+function toMap(lat,lon){const a=6378137,f=1/298.257223563,k0=0.9996,e2=f*(2-f),ep=e2/(1-e2),lo0=(C.utmZone*6-183)*D2R,ph=lat*D2R,N=a/Math.sqrt(1-e2*Math.sin(ph)**2),T=Math.tan(ph)**2,Cc=ep*Math.cos(ph)**2,A=Math.cos(ph)*(lon*D2R-lo0);
+  const M=a*((1-e2/4-3*e2**2/64-5*e2**3/256)*ph-(3*e2/8+3*e2**2/32+45*e2**3/1024)*Math.sin(2*ph)+(15*e2**2/256+45*e2**3/1024)*Math.sin(4*ph)-(35*e2**3/3072)*Math.sin(6*ph));
+  const E=k0*N*(A+(1-T+Cc)*A**3/6+(5-18*T+T*T+72*Cc-58*ep)*A**5/120)+500000,No=k0*(M+N*Math.tan(ph)*(A*A/2+(5-T+9*Cc+4*Cc*Cc)*A**4/24+(61-58*T+T*T+600*Cc-330*ep)*A**6/720));
+  return{x:(E-C.x0)/C.res,y:(C.y1-No)/C.res}}
+
+/* ---------- State ---------- */
+const S={tab:'hole',hole:1,me:null,pins:{},gb:null,mode:'ball',wind:'none',mph:10,stimp:9,past:1.5,logClub:'7i',tees:'White',zoom:1};
+let GREENS={};  // hole -> pad id (the golfer's own setup)
+let wholeView=false,picking=false,logging=false,lastPlan=null,lastShot=null,gpsOn=false,watch=null;
+const pad=id=>C.pads.find(p=>p.id===id);
+const greenPad=()=>GREENS[S.hole]?pad(GREENS[S.hole]):null;
+const pinPt=()=>{const g=greenPad();if(!g)return null;return S.pins[S.hole]||{x:g.x,y:g.y}};
+
+/* ---------- Bag ---------- */
+const BAG=[['dr','Driver',248,5,17,11],['3w','3 wood',226,3,14,10],['4h','4 hybrid',205,2,11,9],['5i','5 iron',190,2,10,8],['6i','6 iron',178,3,9,7],['7i','7 iron',166,2,8,7],['8i','8 iron',154,1,7,6],['9i','9 iron',142,0,6,6],['pw','Pitching wedge',130,-1,5,5],['gw','Gap wedge',114,-1,5,5],['sw','Sand wedge',98,0,4,4],['lw','Lob wedge',80,0,4,4]].map(([id,n,d,o,so,sd],i)=>{const r=mul(100+i);return{id,n,short:n.replace('Pitching wedge','PW').replace('Gap wedge','GW').replace('Sand wedge','SW').replace('Lob wedge','LW').replace(' iron','i').replace(' wood','W').replace(' hybrid','H'),sample:Array.from({length:15},()=>({d:+(d+gauss(r)*sd).toFixed(1),o:+(o+gauss(r)*so).toFixed(1)}))}});
+let real={};
+function stats(c){const mine=(real[c.id]||[]).length>=5,L=mine?real[c.id]:c.sample,n=L.length;
+  const md=L.reduce((a,s)=>a+s.d,0)/n,mo=L.reduce((a,s)=>a+s.o,0)/n;
+  const sd=Math.sqrt(L.reduce((a,s)=>a+(s.d-md)**2,0)/Math.max(1,n-1))||3,so=Math.sqrt(L.reduce((a,s)=>a+(s.o-mo)**2,0)/Math.max(1,n-1))||3;
+  return{d:md,o:mo,sd,so,n,mine,list:L}}
+
+/* ---------- Scoring ---------- */
+const FW=[[0,2.2],[10,2.35],[20,2.45],[40,2.6],[60,2.7],[80,2.75],[100,2.8],[120,2.85],[140,2.91],[160,2.98],[180,3.05],[200,3.19],[240,3.45],[280,3.65],[320,3.84],[400,4.1],[500,4.5],[600,4.9]];
+const PT=[[0,1],[2,1.01],[3,1.04],[4,1.13],[5,1.23],[6,1.34],[8,1.5],[10,1.61],[15,1.78],[20,1.87],[30,1.98],[40,2.06],[60,2.2],[90,2.4],[150,2.6]];
+const interp=(T,x)=>{if(x<=T[0][0])return T[0][1];for(let i=1;i<T.length;i++)if(x<=T[i][0]){const[a,b]=[T[i-1],T[i]];return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])}return T[T.length-1][1]};
+function lie(p){const[c,id]=lieAt(p.x,p.y),g=GREENS[S.hole];if(c===3)return id===g?'green':'tee';return['grass','water','trees','grass','out of bounds'][c]}
+function expect(p,L,pin,base){const d=hyp(p.x-pin.x,p.y-pin.y)*YD;
+  switch(L){case'green':return interp(PT,d*3);case'grass':case'tee':return interp(FW,d)+0.08;case'trees':return interp(FW,d)+0.6;
+  case'water':return 1+interp(FW,d)+0.25;default:return 1+base}}
+function windFx(D){const m=S.mph;switch(S.wind){case'into':return[D*(1-0.01*m),0];case'help':return[D*(1+0.005*m),0];case'lr':return[D,0.0045*m*D];case'rl':return[D,-0.0045*m*D];default:return[D,0]}}
+const NS=160,Z1=[],Z2=[];{const r=mul(7);for(let i=0;i<NS;i++){Z1.push(gauss(r));Z2.push(gauss(r))}}
+/* angles: th is a map bearing, 0 = north (−y), clockwise */
+const fwd=th=>[Math.sin(th),-Math.cos(th)],rgt=th=>[Math.cos(th),Math.sin(th)];
+function evalAim(from,th,s,pin,base){const[D,drift]=windFx(s.d),[fx,fy]=fwd(th),[rx,ry]=rgt(th);let sum=0,on=0,wet=0;
+  for(let i=0;i<NS;i++){const dd=(D+s.sd*Z1[i])/YD,oo=(s.o+drift+s.so*Z2[i])/YD,p={x:from.x+dd*fx+oo*rx,y:from.y+dd*fy+oo*ry},L=lie(p);sum+=expect(p,L,pin,base);if(L==='green')on++;if(L==='water'||L==='out of bounds')wet++}
+  return{ev:1+sum/NS,on:on/NS,wet:wet/NS,D,drift}}
+function plan(){const from=S.me,pin=pinPt(),dist=hyp(pin.x-from.x,pin.y-from.y)*YD,base=Math.atan2(pin.x-from.x,-(pin.y-from.y)),here=interp(FW,dist);
+  const per=[];
+  for(const c of BAG){const s=stats(c),[D]=windFx(s.d);if(D>dist+70||D<dist-130)continue;
+    let b=null;for(let k=-24;k<=24;k++){const th=base+k*D2R,r=evalAim(from,th,s,pin,here);if(!b||r.ev<b.ev)b={...r,c,s,th}}
+    b.flag=evalAim(from,base,s,pin,here);per.push(b)}
+  if(!per.length){const c=BAG[BAG.length-1],s=stats(c);if(dist<s.d){const sc={...s,d:dist,sd:Math.max(2,dist*0.08),so:Math.max(2,dist*0.06)},r=evalAim(from,base,sc,pin,here);per.push({...r,c:{...c,n:'Wedge, '+Math.round(dist)+' yd shot',short:'Wedge'},s:sc,th:base,flag:r})}
+    else{const c0=BAG[0],s=stats(c0);let b=null;for(let k=-24;k<=24;k++){const th=base+k*D2R,r=evalAim(from,th,s,pin,here);if(!b||r.ev<b.ev)b={...r,c:c0,s,th}}b.flag=b;per.push(b)}}
+  per.sort((a,b)=>a.ev-b.ev);return{per,best:per[0],dist,base,pin}}
+
+/* ---------- Map view ---------- */
+const svg=$('map'),world=$('world'),ui=$('ui');let VIEW={cx:0,cy:0,s:1,rot:0};
+function fitView(){const w=svg.clientWidth||400,h=svg.clientHeight||500,g=greenPad();let pts,rot=0;
+  if(picking&&S.me&&!wholeView)pts=[{x:S.me.x-260,y:S.me.y-260},{x:S.me.x+260,y:S.me.y+260}];
+  else if(wholeView||picking){pts=[{x:0,y:0},{x:W,y:H}];if(h>w*1.1)rot=Math.PI/2}
+  else if(g&&S.me&&hyp(S.me.x-g.x,S.me.y-g.y)<700){pts=[S.me,{x:g.x,y:g.y}];rot=Math.atan2(g.x-S.me.x,-(g.y-S.me.y))}
+  else if(g){pts=[{x:g.x-150,y:g.y-150},{x:g.x+150,y:g.y+150}]}
+  else pts=[{x:0,y:0},{x:W,y:H}];
+  const c=Math.cos(-rot),s=Math.sin(-rot),cx=pts.reduce((a,p)=>a+p.x,0)/pts.length,cy=pts.reduce((a,p)=>a+p.y,0)/pts.length;
+  let ex=40,ey=40;for(const p of pts){const dx=p.x-cx,dy=p.y-cy;ex=Math.max(ex,Math.abs(dx*c-dy*s)+40);ey=Math.max(ey,Math.abs(dx*s+dy*c)+45)}
+  VIEW={cx,cy,rot,s:Math.min(w/(2*ex),h/(2*ey))*S.zoom,w,h}}
+function toScr(p){const dx=p.x-VIEW.cx,dy=p.y-VIEW.cy,c=Math.cos(-VIEW.rot),s=Math.sin(-VIEW.rot);return[VIEW.w/2+(dx*c-dy*s)*VIEW.s,VIEW.h/2+(dx*s+dy*c)*VIEW.s]}
+function drawMap(pl){fitView();const V=VIEW,k=1/V.s,g=greenPad(),pin=pinPt();
+  world.setAttribute('transform',`translate(${V.w/2} ${V.h/2}) scale(${V.s}) rotate(${(-V.rot/D2R).toFixed(2)}) translate(${-V.cx} ${-V.cy})`);
+  let s=`<image href="map.jpg" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/>`;
+  if(picking)s+=C.pads.filter(p=>p.kind==='green').map(p=>`<circle cx="${p.x}" cy="${p.y}" r="${Math.max(14,Math.sqrt(p.a/Math.PI))}" fill="rgba(255,210,63,.25)" stroke="#ffd23f" stroke-width="${2.5*k}"/>`).join('');
+  if(g)s+=`<circle cx="${g.x}" cy="${g.y}" r="${Math.sqrt(g.a/Math.PI)+3}" fill="none" stroke="#fff" stroke-width="${1.5*k}" stroke-dasharray="${4*k} ${3*k}" opacity=".8"/>`;
+  const b=pl&&pl.best;
+  if(b&&S.me){const[fx,fy]=fwd(b.th),[rx,ry]=rgt(b.th),Dm=b.D/YD,aim={x:S.me.x+Dm*fx,y:S.me.y+Dm*fy},off=(b.s.o+b.drift)/YD,ex={x:aim.x+off*rx,y:aim.y+off*ry};
+    const r=mul(3);let dots='';for(let i=0;i<60;i++){const dd=(b.D+b.s.sd*gauss(r))/YD,oo=(b.s.o+b.drift+b.s.so*gauss(r))/YD;dots+=`<circle cx="${(S.me.x+dd*fx+oo*rx).toFixed(1)}" cy="${(S.me.y+dd*fy+oo*ry).toFixed(1)}" r="${2.2*k}" fill="#fff" opacity=".75"/>`}
+    s+=`<g transform="translate(${ex.x.toFixed(1)} ${ex.y.toFixed(1)}) rotate(${(b.th/D2R).toFixed(2)})"><ellipse rx="${(2*b.s.so/YD).toFixed(1)}" ry="${(2*b.s.sd/YD).toFixed(1)}" fill="rgba(255,210,63,.22)" stroke="#ffd23f" stroke-width="${2*k}"/></g>`+dots;
+    s+=`<line x1="${S.me.x}" y1="${S.me.y}" x2="${aim.x}" y2="${aim.y}" stroke="#fff" stroke-width="${2.5*k}" stroke-dasharray="${8*k} ${6*k}"/><line x1="${aim.x}" y1="${aim.y}" x2="${pin.x}" y2="${pin.y}" stroke="#fff" stroke-width="${1.5*k}" opacity=".7"/>`;
+    s+=`<g transform="translate(${aim.x} ${aim.y})" stroke="#ffd23f" stroke-width="${2.5*k}" fill="none"><circle r="${9*k}"/><path d="M${-14*k} 0H${14*k}M0 ${-14*k}V${14*k}"/></g>`;
+    lastAim={aim,mid:{x:(S.me.x+aim.x)/2,y:(S.me.y+aim.y)/2},D:b.D}}else lastAim=null;
+  world.innerHTML=s;
+  /* screen-space overlay: labels, flag, you */
+  let u='';
+  if(lastAim){const[x,y]=toScr(lastAim.mid);u+=`<g transform="translate(${x+14} ${y})"><rect x="0" y="-15" width="46" height="26" rx="6" fill="rgba(8,28,20,.88)"/><text x="23" y="5" text-anchor="middle" fill="#fff" font-family="Barlow Condensed,sans-serif" font-weight="700" font-size="20">${Math.round(lastAim.D)}</text></g>`}
+  if(pin){const[x,y]=toScr(pin);u+=`<g transform="translate(${x} ${y})"><ellipse rx="5" ry="2.5" fill="#0a1a14" opacity=".5"/><line y2="-34" stroke="#fff" stroke-width="2.5"/><path d="M0 -34l17 5l-17 5z" fill="#ffd23f"/></g>`}
+  if(S.me){const[x,y]=toScr(S.me);u+=`<g transform="translate(${x} ${y})"><circle r="20" fill="#2b7bff" opacity=".22"/><circle r="9" fill="#fff"/><circle r="6.5" fill="#2b7bff"/></g>`}
+  ui.innerHTML=u;
+  /* yardages */
+  if(S.me&&g){const[f,ce,bk]=greenDepth(S.me,g),dp=hyp(pin.x-S.me.x,pin.y-S.me.y)*YD;
+    $('yd').innerHTML=lie(S.me)==='green'?`<div class="pin"><b>${Math.round(dp*3)} ft</b><small>to the pin</small></div>`:`<div><b>${f}</b><small>Front</small></div><div class="pin"><b>${Math.round(dp)}</b><small>Pin</small></div><div><b>${bk}</b><small>Back</small></div>`}
+  else $('yd').innerHTML='';
+  $('banner').textContent=picking?`Tap the green for hole ${S.hole}. Greens found in the LiDAR are ringed in yellow; zoom in if they're small.`:(!g?`Hole ${S.hole} isn't set up yet. Tap "Change this hole's green" to pick it.`:(!S.me?'Tap the map where your ball is, or follow your GPS.':''));
+}
+let lastAim=null;
+function greenDepth(me,g){const pin=pinPt(),dx=pin.x-me.x,dy=pin.y-me.y,L=hyp(dx,dy)||1;let first=null,last=null;
+  for(let t=0;t<L+80;t+=1){const[c,id]=lieAt(me.x+dx/L*t,me.y+dy/L*t);if(c===3&&id===g.id){if(first===null)first=t;last=t}}
+  return[Math.round((first??L)*YD),Math.round(L*YD),Math.round((last??L)*YD)]}
+function hazards(me,pl){const pin=pinPt(),th=pl?pl.best.th:Math.atan2(pin.x-me.x,-(pin.y-me.y)),[fx,fy]=fwd(th),[rx,ry]=rgt(th),max=Math.min(320,(pl?pl.dist:300)+40)/YD;
+  const out=[];for(const kind of['water','trees','out of bounds']){let a=null,b=null,side=0;
+    for(let t=20;t<max;t+=2){let hit=false;for(let o=-18;o<=18;o+=6){if(lie({x:me.x+fx*t+rx*o,y:me.y+fy*t+ry*o})===kind){hit=true;side+=o}}
+      if(hit){if(a===null)a=t;b=t}else if(a!==null&&t-b>20)break}
+    if(a!==null)out.push({n:kind==='water'?'Water':kind==='trees'?'Trees':'Out of bounds',w:kind!=='trees',a:a*YD,b:b*YD,side:side<0?'left':side>0?'right':'across'})}
+  return out}
+
+function svgPt(e){const r=svg.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top,dx=(sx-VIEW.w/2)/VIEW.s,dy=(sy-VIEW.h/2)/VIEW.s,c=Math.cos(VIEW.rot),s=Math.sin(VIEW.rot);return{x:VIEW.cx+dx*c-dy*s,y:VIEW.cy+dx*s+dy*c}}
+
+/* ---------- Plan panel ---------- */
+function renderPlan(){const g=greenPad();
+  if(!g||!S.me){lastPlan=null;drawMap(null);$('call').textContent=!g?`Set up hole ${S.hole}`:'Where are you?';
+    $('aim').textContent=!g?'Pick this hole\'s green once and the caddy remembers it. The map already knows every green\'s shape and slope from the LiDAR scan.':'Follow your GPS on the course, or tap the map where your ball is.';
+    $('figs').innerHTML='';$('bars').innerHTML='';$('haz').innerHTML='';return}
+  if(lie(S.me)==='green'){lastPlan=null;drawMap(null);const d=hyp(pinPt().x-S.me.x,pinPt().y-S.me.y)*FT;
+    $('call').textContent='Putter';$('aim').innerHTML=`You're on the green, ${Math.round(d)} ft away. <button class="btn pri" id="toGreen">Read this putt</button>`;
+    $('toGreen').onclick=()=>{S.gb={...S.me};tab('green')};$('figs').innerHTML='';$('bars').innerHTML='';$('haz').innerHTML='';return}
+  const pl=plan(),b=pl.best;lastPlan=pl;drawMap(pl);
+  const off=pl.dist*Math.sin(b.th-pl.base),side=off<0?'left':'right',L=lie(S.me);
+  $('call').innerHTML=`<em>${esc(b.c.n)}</em>`;
+  const pinTxt=Math.abs(off)<2?'Aim straight at the flag':`Aim ${Math.round(Math.abs(off))} yds ${side} of the flag`;
+  const why=b.wet>0.04?`, ${Math.round(b.wet*100)}% of these find trouble`:(b.flag.ev-b.ev>0.015?', away from trouble':'');
+  $('aim').textContent=`${pinTxt}${why}. Hit your normal ${Math.round(b.D)}${S.wind!=='none'?' with the wind in it':''} from the ${L}.`;
+  const save=b.flag.ev-b.ev;
+  $('figs').innerHTML=`<div><div class="num">${Math.round(b.on*100)}%</div><p>finish on the green</p></div><div><div class="num">${b.ev.toFixed(2)}</div><p>expected strokes from here</p></div><div><div class="num">${save>0.005?'−'+save.toFixed(2):'0.00'}</div><p>vs aiming at the flag</p></div>`;
+  const top=pl.per.slice(0,5),lo=Math.min(...top.map(p=>p.ev)),hi=Math.max(...top.map(p=>p.ev));
+  $('bars').innerHTML=top.map((p,i)=>`<div class="bar ${i?'':'best'}"><span>${esc(p.c.short)}</span><i style="width:${(30+70*(1-(p.ev-lo)/((hi-lo)||1))).toFixed(0)}%"></i><span>${p.ev.toFixed(2)}</span></div>`).join('');
+  $('haz').innerHTML=hazards(S.me,pl).map(h=>`<li><span class="${h.w?'w':''}">${h.n} ${h.side==='across'?'across the line':'on the '+h.side}</span><span>${Math.round(h.a)} to reach · ${Math.round(h.b)} to carry</span></li>`).join('')||'<li><span>Nothing in play</span></li>';
+}
+
+/* ---------- Green reader ---------- */
+let GR=null;
+function buildGreen(){const g=greenPad();if(!g)return false;let x0=1e9,y0=1e9,x1=-1,y1=-1;const r=Math.sqrt(g.a)+25;
+  for(let y=Math.max(0,g.y-r|0);y<Math.min(H,g.y+r);y++)for(let x=Math.max(0,g.x-r|0);x<Math.min(W,g.x+r);x++){const[c,id]=lieAt(x,y);if(c===3&&id===g.id){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}}
+  x0-=3;y0-=3;x1+=3;y1+=3;const step=0.5,nx=Math.round((x1-x0)/step)+1,ny=Math.round((y1-y0)/step)+1,d=new Float32Array(nx*ny),m=new Uint8Array(nx*ny);
+  /* grid in feet: u east, v north; row j=0 is the south edge */
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=x0+i*step,y=y1-j*step,[c,id]=lieAt(x,y);d[j*nx+i]=zAt(x,y)*FT;m[j*nx+i]=c===3&&id===g.id?1:0}
+  GR={u0:0,v0:0,step:step*FT,nx,ny,d,m,x0,y1,pid:g.id,hole:S.hole};return true}
+const toG=p=>({u:(p.x-GR.x0)*FT,v:(GR.y1-p.y)*FT}),fromG=q=>({x:GR.x0+q.u/FT,y:GR.y1-q.v/FT});
+function hAt(u,v){const g=GR;let fi=(u-g.u0)/g.step,fj=(v-g.v0)/g.step;fi=Math.max(0,Math.min(g.nx-1.001,fi));fj=Math.max(0,Math.min(g.ny-1.001,fj));
+  const i=fi|0,j=fj|0,a=fi-i,b=fj-j,d=g.d,n=g.nx;return d[j*n+i]*(1-a)*(1-b)+d[j*n+i+1]*a*(1-b)+d[(j+1)*n+i]*(1-a)*b+d[(j+1)*n+i+1]*a*b}
+function inG(u,v){const g=GR,i=Math.round((u-g.u0)/g.step),j=Math.round((v-g.v0)/g.step);return i>=0&&j>=0&&i<g.nx&&j<g.ny&&g.m[j*g.nx+i]===1}
+const grad=(u,v)=>{const e=GR.step;return[(hAt(u+e,v)-hAt(u-e,v))/(2*e),(hAt(u,v+e)-hAt(u,v-e))/(2*e)]};
+const K=5/7*32.17;
+function roll(b,vx,vy,af,hole,rec){let x=b.u,y=b.v,minD=1e9,holed=false;const pts=rec?[[x,y]]:null,dt=0.01,g=GR,xm=-15,xM=g.nx*g.step+15,ym=-15,yM=g.ny*g.step+15;
+  for(let i=0;i<2500;i++){const sp=hyp(vx,vy);if(sp<0.04)break;const[gx,gy]=grad(x,y);
+    vx+=(-K*gx-af*vx/sp)*dt;vy+=(-K*gy-af*vy/sp)*dt;x+=vx*dt;y+=vy*dt;
+    const d=hyp(x-hole.u,y-hole.v);if(d<minD)minD=d;
+    if(rec&&d<0.177&&sp<4.3){holed=true;pts.push([hole.u,hole.v]);break}
+    if(rec&&i%4===0)pts.push([x,y]);if(x<xm||x>xM||y<ym||y>yM)break}
+  if(rec&&!holed)pts.push([x,y]);return{x,y,minD,pts,holed}}
+function readPutt(b,h){const af=18/S.stimp,dx=h.u-b.u,dy=h.v-b.v,D=hyp(dx,dy),base=Math.atan2(dy,dx),ex=dx/D,ey=dy/D;
+  const speed=th=>{let lo=0.2,hi=40;for(let k=0;k<20;k++){const m=(lo+hi)/2,r=roll(b,m*Math.cos(th),m*Math.sin(th),af,h,false);((r.x-b.u)*ex+(r.y-b.v)*ey<D+S.past)?lo=m:hi=m}return hi};
+  const miss=th=>{const v=speed(th),r=roll(b,v*Math.cos(th),v*Math.sin(th),af,h,false);return{th,v,m:r.minD}};
+  let best=miss(base);for(let k=-30;k<=30;k++){const r=miss(base+k*D2R);if(r.m<best.m)best=r}
+  const c=best.th;for(let k=-20;k<=20;k++){const r=miss(c+k*0.05*D2R);if(r.m<best.m)best=r}
+  const path=roll(b,best.v*Math.cos(best.th),best.v*Math.sin(best.th),af,h,true);
+  return{D,base,...best,path,af,lat:D*Math.sin(best.th-base)*12,dh:(hAt(h.u,h.v)-hAt(b.u,b.v))*12,plays:best.v**2/(2*af)-S.past}}
+const cv=$('gc');let heat=null,GS=1;
+const ramp=[[0,[24,64,140]],[.25,[22,150,180]],[.5,[60,180,90]],[.75,[230,205,60]],[1,[220,90,50]]];
+function col(t){for(let i=1;i<ramp.length;i++)if(t<=ramp[i][0]){const[a,ca]=ramp[i-1],[b,cb]=ramp[i],f=(t-a)/(b-a);return ca.map((c,k)=>c+(cb[k]-c)*f)}return ramp[4][1]}
+function buildHeat(){const g=GR,Wf=(g.nx-1)*g.step,Hf=(g.ny-1)*g.step,avail=Math.min(cv.parentElement.clientWidth-24,640)||360,maxH=Math.max(320,innerHeight*0.62);
+  GS=Math.min(avail/Wf,maxH/Hf);const w=Math.round(Wf*GS),h=Math.round(Hf*GS);
+  cv.width=Math.round(w*devicePixelRatio);cv.height=Math.round(h*devicePixelRatio);cv.style.width=w+'px';cv.style.height=h+'px';
+  const Wp=cv.width,Hp=cv.height,k=Wp/Wf;let mn=1e9,mx=-1e9;for(let i=0;i<g.d.length;i++)if(g.m[i]){mn=Math.min(mn,g.d[i]);mx=Math.max(mx,g.d[i])}
+  const off=document.createElement('canvas');off.width=Wp;off.height=Hp;const ctx=off.getContext('2d'),img=ctx.createImageData(Wp,Hp),px=img.data,hv=new Float32Array(Wp*Hp),iv=new Uint8Array(Wp*Hp);
+  for(let y=0;y<Hp;y++)for(let x=0;x<Wp;x++){const u=x/k,v=Hf-y/k,q=y*Wp+x;iv[q]=inG(u,v)?1:0;if(iv[q])hv[q]=hAt(u,v)}
+  for(let y=0;y<Hp;y++)for(let x=0;x<Wp;x++){const q=y*Wp+x,o=q*4;if(!iv[q]){px[o]=18;px[o+1]=51;px[o+2]=38;px[o+3]=255;continue}
+    const c=col((hv[q]-mn)/((mx-mn)||1)),ci=Math.floor(hv[q]*12),edge=(x+1<Wp&&iv[q+1]&&Math.floor(hv[q+1]*12)!==ci)||(y+1<Hp&&iv[q+Wp]&&Math.floor(hv[q+Wp]*12)!==ci),sh=edge?0.55:1;
+    px[o]=c[0]*sh;px[o+1]=c[1]*sh;px[o+2]=c[2]*sh;px[o+3]=255}
+  ctx.putImageData(img,0,0);heat={off,Hf}}
+const toPx=(u,v)=>[u*GS,(heat.Hf-v)*GS];
+function nearestIn(q){if(inG(q.u,q.v))return q;let best=null,bd=1e9;for(let j=0;j<GR.ny;j++)for(let i=0;i<GR.nx;i++)if(GR.m[j*GR.nx+i]){const u=i*GR.step,v=j*GR.step,d=hyp(u-q.u,v-q.v);if(d<bd){bd=d;best={u,v}}}return best}
+function drawGreen(){const g=greenPad();if(!g){$('gcall').textContent='Pick the green first';$('gaim').textContent='Set this hole\'s green on the Hole tab and its LiDAR surface loads here.';$('gfigs').innerHTML='';cv.width=0;cv.style.height='0';return}
+  if(!GR||GR.pid!==g.id){buildGreen();heat=null}if(!heat)buildHeat();
+  const pin=pinPt(),h=nearestIn(toG(pin));
+  let b=S.gb?toG(S.gb):null;if(!b||!inG(b.u,b.v)||hyp(b.u-h.u,b.v-h.v)<2){const from=S.me?toG(S.me):{u:h.u,v:h.v-30},dx=from.u-h.u,dy=from.v-h.v,L=hyp(dx,dy)||1;b=nearestIn({u:h.u+dx/L*Math.min(30,L),v:h.v+dy/L*Math.min(30,L)});if(hyp(b.u-h.u,b.v-h.v)<3)b=nearestIn({u:h.u,v:h.v-25});S.gb=fromG(b)}
+  const r=readPutt(b,h),ctx=cv.getContext('2d'),dpr=devicePixelRatio;
+  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(heat.off,0,0);ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=1.2;const st=Math.max(5,40/GS);
+  for(let u=st/2;u<GR.nx*GR.step;u+=st)for(let v=st/2;v<GR.ny*GR.step;v+=st){if(!inG(u,v))continue;const[gx,gy]=grad(u,v),m=hyp(gx,gy);if(m<0.004)continue;
+    const L=Math.min(st*0.8,m*220),ax=-gx/m,ay=-gy/m,[x,y]=toPx(u,v),x2=x+ax*L*GS/2,y2=y-ay*L*GS/2,x1=x-ax*L*GS/2,y1=y+ay*L*GS/2;
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);const a=Math.atan2(y2-y1,x2-x1);ctx.lineTo(x2-4*Math.cos(a-0.5),y2-4*Math.sin(a-0.5));ctx.moveTo(x2,y2);ctx.lineTo(x2-4*Math.cos(a+0.5),y2-4*Math.sin(a+0.5));ctx.stroke()}
+  const[bx,by]=toPx(b.u,b.v),[hx,hy]=toPx(h.u,h.v),[apx,apy]=toPx(b.u+r.D*Math.cos(r.th),b.v+r.D*Math.sin(r.th));
+  ctx.setLineDash([6,5]);ctx.strokeStyle='#ffd23f';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(bx,by);ctx.lineTo(apx,apy);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.arc(apx,apy,5,0,7);ctx.stroke();
+  ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='rgba(0,0,0,.35)';ctx.lineWidth=6;ctx.beginPath();r.path.pts.forEach(([u,v],i)=>{const[x,y]=toPx(u,v);i?ctx.lineTo(x,y+1.5):ctx.moveTo(x,y+1.5)});ctx.stroke();
+  ctx.strokeStyle='#fff';ctx.lineWidth=3.5;ctx.beginPath();r.path.pts.forEach(([u,v],i)=>{const[x,y]=toPx(u,v);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();
+  ctx.fillStyle='#0a1a14';ctx.beginPath();ctx.arc(hx,hy,Math.max(4,0.177*GS),0,7);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx,hy-34);ctx.stroke();ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.moveTo(hx,hy-34);ctx.lineTo(hx+16,hy-29);ctx.lineTo(hx,hy-24);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.arc(bx+1.5,by+2,6,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(bx,by,6,0,7);ctx.fill();
+  const L=r.lat,al=Math.abs(L),sideA=L>0?'left':'right',brk=L>0?'right':'left',out=al-2.125;
+  $('gcall').textContent=al<1?'Straight in':al<=2.1?`Inside ${sideA} edge`:out<24?`${out.toFixed(0)} in. outside ${sideA} edge`:`${(al/12).toFixed(1)} ft ${sideA} of the cup`;
+  const ud=Math.abs(r.dh)<0.5?'Flat':r.dh>0?`Uphill ${r.dh.toFixed(1)} in.`:`Downhill ${Math.abs(r.dh).toFixed(1)} in.`;
+  $('gaim').textContent=al<1?`No real break. Hit it ${r.plays>r.D+0.5?'firm':'like it reads'}.`:`Breaks ${brk}, about ${(al/4.25).toFixed(1)} cups. Start it at the yellow mark${r.path.holed?' and it drops.':'.'}`;
+  $('gfigs').innerHTML=`<div><div class="num">${r.D.toFixed(0)} ft</div><p>actual length</p></div><div><div class="num">${Math.max(1,r.plays).toFixed(0)} ft</div><p>plays like</p></div><div><div class="num">${esc(ud)}</div><p>ball to cup</p></div>`;
+  drawProf(r)}
+function drawProf(r){const pts=r.path.pts,el=$('prof'),w=el.clientWidth||320,h=90;let acc=0;const rows=pts.map(([u,v],i)=>{if(i)acc+=hyp(u-pts[i-1][0],v-pts[i-1][1]);return[acc,hAt(u,v)*12]});
+  const mn=Math.min(...rows.map(x=>x[1])),mx=Math.max(...rows.map(x=>x[1])),sp=Math.max(2,mx-mn),X=d=>8+d/(acc||1)*(w-16),Y=z=>h-18-(z-mn)/sp*(h-36);
+  el.setAttribute('viewBox',`0 0 ${w} ${h}`);const line=rows.map(([d,z])=>`${X(d).toFixed(1)},${Y(z).toFixed(1)}`).join(' ');
+  el.innerHTML=`<polygon points="8,${h-18} ${line} ${X(acc).toFixed(1)},${h-18}" fill="#2f8a5b" opacity=".25"/><polyline points="${line}" fill="none" stroke="#2f8a5b" stroke-width="2.5"/><text x="8" y="${h-3}" font-size="13" fill="currentColor">Ball</text><text x="${w-8}" y="${h-3}" font-size="13" text-anchor="end" fill="currentColor">${r.path.holed?'Cup':'Stops'}</text><text x="${w-8}" y="14" font-size="13" text-anchor="end" fill="currentColor">${(mx-mn).toFixed(1)} in. of relief</text>`}
+cv.addEventListener('click',e=>{if(!GR||!heat)return;const rc=cv.getBoundingClientRect(),u=(e.clientX-rc.left)/GS,v=heat.Hf-(e.clientY-rc.top)/GS;if(!inG(u,v))return;
+  if(S.mode==='ball')S.gb=fromG({u,v});else S.pins[S.hole]=fromG({u,v});drawGreen();saveSetup()});
+
+/* ---------- Bag table ---------- */
+function renderBag(){$('bagRows').innerHTML=BAG.map(c=>{const s=stats(c),m=Math.abs(s.o)<1.5?'Straight':`${Math.abs(s.o).toFixed(0)} yds ${s.o>0?'right':'left'}`,sc=Math.max(3*s.so,3*s.sd,10),X=v=>70+v/sc*60,Y=v=>35-v/sc*28;
+  const dots=s.list.map(p=>`<circle cx="${X(p.o).toFixed(1)}" cy="${Y(p.d-s.d).toFixed(1)}" r="2.6" fill="${s.mine?'#2f8a5b':'#8aa79a'}"/>`).join('');
+  return`<tr><td><b>${esc(c.n)}</b><div class="tag">${s.mine?`${s.n} of your shots`:'sample pattern'}</div></td><td class="n">${Math.round(s.d)}</td><td>${m}</td><td>±${Math.round(2*s.so)} wide, ±${Math.round(2*s.sd)} long</td><td><svg width="140" height="70" viewBox="0 0 140 70" aria-label="Shot pattern"><line x1="70" y1="0" x2="70" y2="70" stroke="currentColor" opacity=".25"/><ellipse cx="${X(s.o).toFixed(1)}" cy="35" rx="${(2*s.so/sc*60).toFixed(1)}" ry="${(2*s.sd/sc*28).toFixed(1)}" fill="none" stroke="#e0a800" stroke-width="1.5"/>${dots}</svg></td></tr>`}).join('')}
+
+/* ---------- Storage ---------- */
+let db=null,uid=null;const q={};
+const LS={get:k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+real=LS.get('caddy.shots')||{};GREENS=LS.get('caddy.bz.greens')||{};
+const qw=(k,f)=>{q[k]=(q[k]||Promise.resolve()).then(f).catch(()=>{})};
+function saveClub(id){LS.set('caddy.shots',real);if(db&&uid)qw(id,()=>db.doc('data/users/'+uid+'/bag-'+id).set({shots:(real[id]||[]).slice(-60)}))}
+let setupT=null;function saveSetup(){LS.set('caddy.bz.greens',GREENS);clearTimeout(setupT);setupT=setTimeout(()=>{if(db&&uid)qw('course',()=>db.doc('data/users/'+uid+'/course-babe-zaharias').set({greens:GREENS,pins:S.pins}))},800)}
+(async()=>{try{const u=await window.claude?.use?.('user'),d=await window.claude?.use?.('db');if(!u||!d)return;uid=await u.id();if(!uid)return;db=d;
+  db.collection('data/users/'+uid).onSnapshot(sn=>{if(sn.metadata?.fromCache&&!sn.docs.length)return;
+    sn.docs.forEach(x=>{const v=x.data();if(x.id.startsWith('bag-')){if(Array.isArray(v?.shots))real[x.id.slice(4)]=v.shots.slice()}
+      else if(x.id==='course-babe-zaharias'){if(v?.greens&&typeof v.greens==='object'){GREENS={...v.greens};LS.set('caddy.bz.greens',GREENS)}if(v?.pins&&typeof v.pins==='object')S.pins={...v.pins,...S.pins}}});
+    LS.set('caddy.shots',real);if(C)refresh()},()=>{})}catch(e){}})();
+
+/* ---------- Ask Claude ---------- */
+let ask=null;window.claude?.use?.('sample')?.then(s=>{if(s){ask=s;$('askBox').hidden=false}}).catch(()=>{});
+$('askBtn').onclick=async()=>{if(!ask)return;const pl=lastPlan,out=$('caddyOut');
+  const ctx=pl?{course:'Babe Zaharias, Port Arthur TX',hole:S.hole,par:C.card.par[S.hole-1],distance_to_pin_yds:Math.round(pl.dist),lie:lie(S.me),wind:S.wind==='none'?'calm':S.wind+' '+S.mph+' mph',recommended:pl.best.c.n,aim_offset_yds:Math.round(pl.dist*Math.sin(pl.best.th-pl.base)),on_green_pct:Math.round(pl.best.on*100),trouble_pct:Math.round(pl.best.wet*100),trouble:hazards(S.me,pl).map(h=>`${h.n} on the ${h.side} ${Math.round(h.a)}-${Math.round(h.b)} yds`),other_options:pl.per.slice(1,4).map(p=>`${p.c.n} ${p.ev.toFixed(2)}`),my_pattern:Object.fromEntries(pl.per.slice(0,3).map(p=>[p.c.n,{avg:Math.round(p.s.d),miss:Math.round(p.s.o),spread:Math.round(2*p.s.so)}]))}:{hole:S.hole,note:'no position yet'};
+  out.textContent='Thinking…';
+  try{const r=await ask(`You are a calm, sharp tour caddy. In under 70 words, no markdown, confirm or adjust the club and target, name the miss to avoid, and give one simple swing or mindset cue. Situation: ${JSON.stringify(ctx)}. Golfer says: ${JSON.stringify($('ask').value||'What do you think?')}`,{modelTier:'quick',cache:false,onText:({text})=>{out.textContent=text}});out.textContent=r.text}
+  catch(e){out.textContent=e?.code==='rate_limited'?'The caddy needs a minute. Try again shortly.':'The caddy is unavailable right now.'}};
+
+/* ---------- Wiring ---------- */
+function holeInfo(){$('hNum').textContent='Hole '+S.hole;$('hInfo').textContent=`Par ${C.card.par[S.hole-1]} · ${C.card[S.tees][S.hole-1]} yds`}
+function refresh(){holeInfo();if(S.tab==='hole')renderPlan();if(S.tab==='green')drawGreen();if(S.tab==='bag')renderBag()}
+function tab(t){S.tab=t;for(const k of['hole','green','bag']){$('t-'+k).setAttribute('aria-selected',k===t);$('v-'+k).classList.toggle('show',k===t)}if(t==='green')heat=null;refresh()}
+for(const k of['hole','green','bag'])$('t-'+k).onclick=()=>tab(k);
+const goHole=n=>{S.hole=(n+17)%18+1;S.zoom=1;wholeView=false;S.gb=null;picking=false;$('setGreen').classList.remove('on');refresh()};
+$('hPrev').onclick=()=>goHole(S.hole-1);$('hNext').onclick=()=>goHole(S.hole+1);
+$('logClub').innerHTML=BAG.map(c=>`<option value="${c.id}">${esc(c.n)}</option>`).join('');
+/* map gestures: drag to pan is left out on purpose; taps place things */
+svg.addEventListener('click',e=>{if(!C)return;const p=svgPt(e);
+  if(picking){let best=null,bd=1e9;for(const g of C.pads){if(g.kind!=='green')continue;const d=hyp(g.x-p.x,g.y-p.y);if(d<bd){bd=d;best=g}}
+    if(best&&bd<45){GREENS[S.hole]=best.id;delete S.pins[S.hole];picking=false;$('setGreen').classList.remove('on');S.zoom=1;GR=null;saveSetup();say(`Hole ${S.hole}'s green is set. Its LiDAR surface is ready on the Green tab.`);renderPlan()}else say('That is not near a detected green. Tap inside one of the yellow rings.');return}
+  if(logging&&S.me){const c=BAG.find(x=>x.id===$('logClub').value),from=S.me,th=lastPlan&&lastPlan.best.c.id===c.id?lastPlan.best.th:(lastPlan?lastPlan.base:Math.atan2(p.x-from.x,-(p.y-from.y)));
+    const[fx,fy]=fwd(th),[rx,ry]=rgt(th),dx=p.x-from.x,dy=p.y-from.y,shot={d:+((dx*fx+dy*fy)*YD).toFixed(1),o:+((dx*rx+dy*ry)*YD).toFixed(1),t:Date.now()};
+    (real[c.id]=real[c.id]||[]).push(shot);lastShot={id:c.id,from};saveClub(c.id);logging=false;$('logBtn').classList.remove('on');
+    say(`Logged ${c.n}: ${Math.round(shot.d)} yds, ${Math.abs(shot.o)<1.5?'on line':Math.round(Math.abs(shot.o))+' yds '+(shot.o>0?'right':'left')} of your aim.${real[c.id].length<5?` ${5-real[c.id].length} more and the caddy uses your real ${c.short} pattern.`:''}`)}
+  if(gpsOn){say('GPS is placing you. Turn off "Follow my GPS" to place your ball by hand.');return}
+  S.me=p;S.gb=null;renderPlan()});
+$('zIn').onclick=()=>{wholeView=false;S.zoom*=1.5;renderPlan()};$('zOut').onclick=()=>{S.zoom/=1.5;renderPlan()};$('zAll').onclick=()=>{wholeView=!wholeView;S.zoom=1;renderPlan()};
+$('setGreen').onclick=()=>{picking=!picking;if(picking)document.querySelector('.stage').scrollIntoView({block:'start',behavior:'smooth'});$('setGreen').classList.toggle('on',picking);S.zoom=1;wholeView=false;renderPlan()};
+$('logBtn').onclick=()=>{if(!S.me)return say('Set where you hit from first.');logging=!logging;$('logBtn').classList.toggle('on',logging);say(logging?(gpsOn?'Walk to your ball: the next GPS fix, or a tap on the map, records where it finished.':'Tap the map where the ball finished.'):'')};
+$('undo').onclick=()=>{if(!lastShot)return say('Nothing to undo.');real[lastShot.id].pop();saveClub(lastShot.id);S.me=lastShot.from;lastShot=null;say('Last shot removed.');renderPlan()};
+$('wdir').onchange=e=>{S.wind=e.target.value;renderPlan()};$('wmph').onchange=e=>{S.mph=+e.target.value;renderPlan()};
+$('tees').onchange=e=>{S.tees=e.target.value;holeInfo()};$('logClub').onchange=e=>{S.logClub=e.target.value};
+$('gps').onclick=()=>{if(gpsOn){navigator.geolocation?.clearWatch(watch);gpsOn=false;$('gps').textContent='Follow my GPS';$('gpsNote').textContent='or tap the map where your ball is';return}
+  if(!navigator.geolocation)return say('This device has no location service. Tap the map where your ball is.');$('gpsNote').textContent='Finding you…';
+  watch=navigator.geolocation.watchPosition(pos=>{const p=toMap(pos.coords.latitude,pos.coords.longitude),acc=Math.round(pos.coords.accuracy*YD);
+      if(p.x<-500||p.y<-500||p.x>W+500||p.y>H+500){const km=hyp(p.x-W/2,p.y-H/2)/1609;$('gpsNote').textContent=`You're about ${km.toFixed(km<10?1:0)} miles from the course.`;return}
+      gpsOn=true;$('gps').textContent='Stop following GPS';$('gpsNote').textContent=`Following you, accurate to about ${acc} yds`;
+      if(logging){const c=BAG.find(x=>x.id===$('logClub').value),from=S.me,th=lastPlan?lastPlan.best.th:0,[fx,fy]=fwd(th),[rx,ry]=rgt(th),dx=p.x-from.x,dy=p.y-from.y;if(hyp(dx,dy)*YD>30){const shot={d:+((dx*fx+dy*fy)*YD).toFixed(1),o:+((dx*rx+dy*ry)*YD).toFixed(1),t:Date.now()};(real[c.id]=real[c.id]||[]).push(shot);lastShot={id:c.id,from};saveClub(c.id);logging=false;$('logBtn').classList.remove('on');say(`Logged ${c.n}: ${Math.round(shot.d)} yds.`)}}
+      S.me=p;if(S.tab==='hole')renderPlan()},
+    err=>{gpsOn=false;$('gpsNote').textContent=err.code===1?'Location is blocked here. Open the app from your home screen copy to use GPS, or tap the map.':'No GPS fix yet. Tap the map where your ball is.'},{enableHighAccuracy:true,maximumAge:3000,timeout:15000})};
+$('mBall').onclick=()=>{S.mode='ball';$('mBall').classList.add('on');$('mPin').classList.remove('on')};
+$('mPin').onclick=()=>{S.mode='pin';$('mPin').classList.add('on');$('mBall').classList.remove('on')};
+$('stimp').oninput=e=>{S.stimp=+e.target.value;$('stv').textContent=S.stimp;drawGreen()};
+$('past').oninput=e=>{S.past=+e.target.value;$('pv').textContent=S.past;drawGreen()};
+const ro=new ResizeObserver(()=>{if(!C)return;if(S.tab==='hole')renderPlan();if(S.tab==='green'){heat=null;drawGreen()}});ro.observe(document.querySelector('main'));
+
+/* ---------- Boot ---------- */
+const hot=window.claude?.hot;hot?.snapshot?.(()=>JSON.parse(JSON.stringify({tab:S.tab,hole:S.hole,me:S.me,pins:S.pins,wind:S.wind,mph:S.mph,stimp:S.stimp,past:S.past,tees:S.tees})));
+async function start(d){if(d&&typeof d==='object'&&d.hole)Object.assign(S,d);
+  try{C=await (await fetch('course.json')).json();W=C.w;H=C.h;[LIE,DEM]=await Promise.all([pix('lie.png'),pix('dem.png')])}
+  catch(e){$('loading').textContent='The course data did not load. Check your connection and reload.';return}
+  $('loading').remove();$('wdir').value=S.wind;$('wmph').value=String(S.mph);$('tees').value=S.tees;$('stimp').value=S.stimp;$('stv').textContent=S.stimp;$('past').value=S.past;$('pv').textContent=S.past;$('logClub').value=S.logClub;
+  if('serviceWorker' in navigator&&!window.claude)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  tab(S.tab)}
+hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script>
+</body>
+</html>
